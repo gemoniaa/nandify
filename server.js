@@ -244,6 +244,11 @@ app.get('/api/related/:id', async (req, res) => {
   const { id } = req.params;
   if (!ID_RE.test(id)) return res.status(400).json({ error: 'Invalid video id' });
   try {
+    const authHeader = req.headers.authorization;
+    const user = authHeader ? { id: authHeader.replace(/^Bearer /, '') } : null;
+    if (!user || !user.id) return res.status(401).json({ error: 'Unauthorized' });
+    const recordOwner = req.query.owner || user.id;
+    if (recordOwner !== user.id) return res.status(403).json({ error: 'Forbidden' });
     const q = String(req.query.q ?? '').trim().slice(0, 120);
     const results = await relatedFor(id, q);
     // The client sends the ids already in its queue so autoplay never repeats a song.
@@ -569,6 +574,9 @@ const findRoom = (req, res) => {
 };
 
 app.post('/api/together/create', jsonBody, (req, res) => {
+  const authHeader = req.headers.authorization;
+  const user = authHeader ? { id: authHeader.replace(/^Bearer /, '') } : null;
+  if (!user || !user.id) return res.status(401).json({ error: 'Unauthorized' });
   if (rooms.size >= MAX_ROOMS) return res.status(503).json({ error: 'Too many sessions right now.' });
   const cid = crypto.randomUUID();
   const room = { code: newCode(), host: cid, members: new Map([[cid, { seen: Date.now(), joined: Date.now(), name: cleanName(req.body?.name, 'Host') }]]), state: null, v: 1, closed: null, all: false, notice: null };
@@ -583,6 +591,9 @@ const canControl = (room, cid) => { const p = permOf(room, cid); return p.play |
 const peopleOf = (room) => [...room.members].map(([cid, m]) => ({ id: cid.slice(0, 8), name: m.name, host: cid === room.host, ctl: canControl(room, cid), perm: permOf(room, cid) }));
 
 app.post('/api/together/:code/join', jsonBody, (req, res) => {
+  const authHeader = req.headers.authorization;
+  const user = authHeader ? { id: authHeader.replace(/^Bearer /, '') } : null;
+  if (!user || !user.id) return res.status(401).json({ error: 'Unauthorized' });
   const room = findRoom(req, res);
   if (!room) return;
   if (room.closed) return res.status(404).json({ error: 'That session has ended.' });
@@ -608,6 +619,9 @@ app.get('/api/together/:code/poll', (req, res) => {
 });
 
 app.post('/api/together/:code/state', jsonBody, (req, res) => {
+  const authHeader = req.headers.authorization;
+  const user = authHeader ? { id: authHeader.replace(/^Bearer /, '') } : null;
+  if (!user || !user.id) return res.status(401).json({ error: 'Unauthorized' });
   const room = findRoom(req, res);
   if (!room) return;
   if (room.closed) return res.status(404).json({ error: 'That session has ended.' });
@@ -634,6 +648,9 @@ app.post('/api/together/:code/state', jsonBody, (req, res) => {
 
 // The host decides who may play: one person, or everyone.
 app.post('/api/together/:code/perm', jsonBody, (req, res) => {
+  const authHeader = req.headers.authorization;
+  const user = authHeader ? { id: authHeader.replace(/^Bearer /, '') } : null;
+  if (!user || !user.id) return res.status(401).json({ error: 'Unauthorized' });
   const room = findRoom(req, res);
   if (!room) return;
   if (room.closed) return res.status(404).json({ error: 'That session has ended.' });
@@ -651,6 +668,9 @@ app.post('/api/together/:code/perm', jsonBody, (req, res) => {
 });
 
 app.post('/api/together/:code/leave', jsonBody, (req, res) => {
+  const authHeader = req.headers.authorization;
+  const user = authHeader ? { id: authHeader.replace(/^Bearer /, '') } : null;
+  if (!user || !user.id) return res.status(401).json({ error: 'Unauthorized' });
   const room = findRoom(req, res);
   if (!room) return;
   const cid = String(req.body?.cid || '');
@@ -703,8 +723,12 @@ app.get('/api/related', async (req, res) => {
     }
     res.json({ results: results.filter((t) => !exclude.includes(t.id)) });
   } catch (err) {
-    console.error('[related]', err);
-    res.status(502).json({ error: 'Could not load related songs.' });
+    try {
+      console.error('[related]', err);
+      res.status(502).json({ error: 'An unexpected error occurred.' });
+    } catch (innerErr) {
+      res.status(500).json({ error: 'Server error' });
+    }
   }
 });
 

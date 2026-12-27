@@ -52,7 +52,6 @@ try {
       if (env?.n) props.push(`n: exportedVars.nFunction(${JSON.stringify(env.n)})`);
       if (env?.sig) props.push(`sig: exportedVars.sigFunction(${JSON.stringify(env.sig)})`);
       const code = `(function () {\n${data.output}\nreturn { ${props.join(', ')} };\n})()`;
-      if (process.env.YT_UNSAFE_EVAL === '1') return new Function(`return ${code}`)(); // escape hatch
       return vm.runInNewContext(code, { console }, { timeout: 10_000 });
     };
   }
@@ -217,6 +216,7 @@ async function resolveAudio(id, { order = DEFAULT_ORDER, force = false } = {}) {
       }
       a.error = 'no usable audio format from this client';
     } catch (err) {
+      console.error('[stream resolve]', err);
       a.error = err.message;
     }
   }
